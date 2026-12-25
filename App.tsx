@@ -1190,7 +1190,7 @@ function App() {
                 </svg>
                 {sync.status !== 'idle' && (
                   <span className={`absolute top-1 right-1 w-2 h-2 rounded-full ${
-                    sync.status === 'saved' ? 'bg-emerald-400' : sync.status === 'error' ? 'bg-rose-400' : 'bg-yellow-400'
+                    sync.status === 'saved' ? 'bg-emerald-400' : sync.status === 'error' || sync.status === 'signed-out' ? 'bg-rose-400' : 'bg-yellow-400'
                   }`}></span>
                 )}
               </button>
@@ -1230,8 +1230,11 @@ function App() {
         {isSyncOpen && (
             <SyncModal
                 code={sync.code}
+                account={sync.account}
                 status={sync.status}
                 onLink={sync.linkTo}
+                onSignIn={sync.signInWithGoogle}
+                onSignOut={sync.signOutOfGoogle}
                 onClose={() => setIsSyncOpen(false)}
                 isEyeComfortMode={isEyeComfortMode}
             />
