@@ -3,6 +3,8 @@ import React, { useState, useEffect, useRef, useCallback } from 'react';
 import type { Ayah, QuranApiResponse } from './types';
 import { RepeatMode } from './types';
 import { allSurahs, getSurah, splitBasmala, DEFAULT_SURAH_NUMBER, type SurahInfo } from './surahs';
+import { useProgressSync } from './progressSync';
+import { SyncModal } from './SyncModal';
 
 const RECITER_NAME = 'الشيخ عبد الباسط عبد الصمد';
 
@@ -666,6 +668,7 @@ function App() {
   const [isBookmarksOpen, setIsBookmarksOpen] = useState(false);
   const [isReviewModeActive, setIsReviewModeActive] = useState(false);
   const [isReviewReminderOpen, setIsReviewReminderOpen] = useState(false);
+  const [isSyncOpen, setIsSyncOpen] = useState(false);
   const [isEyeComfortMode, setIsEyeComfortMode] = useState<boolean>(() =>
     readJSON(STORAGE_KEYS.eyeComfort, true)); // Default to eye comfort mode for enhanced nighttime reading
   const [playbackRate, setPlaybackRate] = useState<number>(() => {
@@ -714,6 +717,34 @@ function App() {
     positionsRef.current = { ...positionsRef.current, [currentSurah.number]: currentAyahIndex };
     writeJSON(STORAGE_KEYS.positions, positionsRef.current);
   }, [currentAyahIndex, ayahs, currentSurah.number]);
+
+  // Declared after the effect above so it sees the position that was just written
+  const sync = useProgressSync({
+    memorized: memorizedAyahs,
+    bookmarked: bookmarkedAyahs,
+    positionsRef,
+    ayahIndex: currentAyahIndex,
+    lastSurah: currentSurah.number,
+    onRemoteProgress: remote => {
+      setMemorizedAyahs(remote.memorized);
+      setBookmarkedAyahs(remote.bookmarked);
+      const surahNumber = remote.resume ? remote.lastSurah : currentSurah.number;
+      if (!remote.resume) {
+        // In the middle of a surah: stay on the ayah being read
+        remote.positions[surahNumber] = positionsRef.current[surahNumber] ?? currentAyahIndex;
+      }
+      positionsRef.current = remote.positions;
+      writeJSON(STORAGE_KEYS.positions, remote.positions);
+      if (!remote.resume) return;
+      setIsPlaying(false);
+      setCurrentAyahIndex(remote.positions[surahNumber] ?? 0);
+      if (surahNumber !== currentSurah.number) {
+        setIsLoading(true);
+        setAyahs([]);
+        setCurrentSurah(getSurah(surahNumber));
+      }
+    },
+  });
 
   useEffect(() => {
     const surahNumber = currentSurah.number;
@@ -1013,7 +1044,7 @@ function App() {
   const actionsRef = useRef({ handlePlayPause, handleNext, handlePrev, handleToggleMemorized, handleToggleBookmark, handleRepeatToggle, setIsPlaying });
   actionsRef.current = { handlePlayPause, handleNext, handlePrev, handleToggleMemorized, handleToggleBookmark, handleRepeatToggle, setIsPlaying };
 
-  const isModalOpen = isBookmarksOpen || isReviewReminderOpen;
+  const isModalOpen = isBookmarksOpen || isReviewReminderOpen || isSyncOpen;
 
   // Keyboard shortcuts (physical key codes, so they work with an Arabic layout too)
   useEffect(() => {
@@ -1142,23 +1173,44 @@ function App() {
                 </p>
             </div>
 
-            {/* Right: Bookmarks Button */}
-            <div className="relative group flex items-center">
-              <button 
-                onClick={() => setIsBookmarksOpen(true)} 
-                className={`p-2.5 sm:p-3 rounded-full sm:rounded-xl transition-all duration-300 border shadow-sm ${
+            {/* Right: Online Save & Bookmarks Buttons */}
+            <div className="flex items-center gap-2">
+              <button
+                onClick={() => setIsSyncOpen(true)}
+                className={`relative p-2.5 sm:p-3 rounded-full sm:rounded-xl transition-all duration-300 border shadow-sm ${
                   isEyeComfortMode
                     ? 'text-amber-300/80 hover:text-amber-300 hover:bg-amber-900/30 border-amber-900/40'
                     : 'text-slate-400 hover:text-cyan-400 hover:bg-slate-800 border-slate-800 hover:border-slate-700'
-                }`} 
-                aria-label="فتح العلامات المرجعية"
+                }`}
+                aria-label="حفظ التقدم أونلاين"
+                title="حفظ التقدم أونلاين"
               >
-                  <svg xmlns="http://www.w3.org/2000/svg" className="h-5 w-5 sm:h-6 sm:w-6" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth="2">
-                    <path strokeLinecap="round" strokeLinejoin="round" d="M5 5a2 2 0 012-2h10a2 2 0 012 2v16l-7-3.5L5 21V5z" />
-                  </svg>
+                <svg xmlns="http://www.w3.org/2000/svg" className="h-5 w-5 sm:h-6 sm:w-6" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth="2">
+                  <path strokeLinecap="round" strokeLinejoin="round" d="M7 18a4.5 4.5 0 01-.5-8.97A6 6 0 0118 10.5a3.75 3.75 0 01-.5 7.5H7z" />
+                </svg>
+                {sync.status !== 'idle' && (
+                  <span className={`absolute top-1 right-1 w-2 h-2 rounded-full ${
+                    sync.status === 'saved' ? 'bg-emerald-400' : sync.status === 'error' ? 'bg-rose-400' : 'bg-yellow-400'
+                  }`}></span>
+                )}
               </button>
-              <div className="absolute top-full mt-2 left-0 sm:left-auto sm:right-0 w-max bg-black/90 backdrop-blur-md text-white text-xs rounded-md py-1 px-3 opacity-0 group-hover:opacity-100 transition-opacity duration-300 pointer-events-none whitespace-nowrap z-30">
-                العلامات المرجعية
+              <div className="relative group flex items-center">
+                <button 
+                  onClick={() => setIsBookmarksOpen(true)} 
+                  className={`p-2.5 sm:p-3 rounded-full sm:rounded-xl transition-all duration-300 border shadow-sm ${
+                    isEyeComfortMode
+                      ? 'text-amber-300/80 hover:text-amber-300 hover:bg-amber-900/30 border-amber-900/40'
+                      : 'text-slate-400 hover:text-cyan-400 hover:bg-slate-800 border-slate-800 hover:border-slate-700'
+                  }`} 
+                  aria-label="فتح العلامات المرجعية"
+                >
+                    <svg xmlns="http://www.w3.org/2000/svg" className="h-5 w-5 sm:h-6 sm:w-6" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth="2">
+                      <path strokeLinecap="round" strokeLinejoin="round" d="M5 5a2 2 0 012-2h10a2 2 0 012 2v16l-7-3.5L5 21V5z" />
+                    </svg>
+                </button>
+                <div className="absolute top-full mt-2 left-0 sm:left-auto sm:right-0 w-max bg-black/90 backdrop-blur-md text-white text-xs rounded-md py-1 px-3 opacity-0 group-hover:opacity-100 transition-opacity duration-300 pointer-events-none whitespace-nowrap z-30">
+                  العلامات المرجعية
+                </div>
               </div>
             </div>
         </div>
@@ -1175,6 +1227,16 @@ function App() {
             />
         )}
         
+        {isSyncOpen && (
+            <SyncModal
+                code={sync.code}
+                status={sync.status}
+                onLink={sync.linkTo}
+                onClose={() => setIsSyncOpen(false)}
+                isEyeComfortMode={isEyeComfortMode}
+            />
+        )}
+
         {isReviewReminderOpen && (
             <ReviewReminderModal
                 count={memorizedCount}
